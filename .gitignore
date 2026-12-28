@@ -1,0 +1,10 @@
+/app/node_modules/
+/app/package.json
+/app/package-lock.json
+/app/config.xml
+/app/cordova-config.xml
+/app/capacitor.config.json
+/app/web/
+/app/cordova-app/node_modules/
+/app/cordova-app/platforms/
+/app/android/

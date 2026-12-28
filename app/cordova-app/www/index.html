@@ -1,0 +1,122 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Growth Tracker</title><link rel="manifest" href="/manifest.json"><link rel="icon" href="/icon-192.png"><meta name="theme-color" content="#0b1410">
+<meta name="claude:search" content="A productivity and personal growth tracker with tasks and timers, study, skills, savings, charts and streaks. Green mobile app design with bottom navigation.">
+<style>
+:root{--bg:#f4f8f5;--card:#fff;--tx:#10231a;--mu:#5d7266;--g:#0f9d58;--line:#dde9e1;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0b1410;--card:#13211a;--tx:#e8f3ec;--mu:#93aa9c;--g:#3ddc84;--line:#23382d;--on:#06120b;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0b1410;--card:#13211a;--tx:#e8f3ec;--mu:#93aa9c;--g:#3ddc84;--line:#23382d;--on:#06120b;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:14px 14px 90px}h1{font-size:21px;margin:4px 0}h2{font-size:16px;margin:18px 0 8px}small,.mu{color:var(--mu)}
+.c{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin-bottom:10px;animation:in .3s}@keyframes in{from{opacity:0;transform:translateY(6px)}}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.grid .c{margin:0}.big{font-size:22px;font-weight:700}
+button,input,select,textarea{font:inherit;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--tx);padding:8px 12px}
+button{cursor:pointer}.p{background:var(--g);color:var(--on);border:0;font-weight:600}.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.bar{height:8px;background:var(--line);border-radius:9px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--g);transition:width .5s}
+.ring{width:130px;height:130px;border-radius:50%;margin:auto;display:grid;place-items:center}.ring div{width:104px;height:104px;border-radius:50%;background:var(--card);display:grid;place-content:center;text-align:center}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;padding:6px 2px calc(6px + env(safe-area-inset-bottom,0px))}nav button{flex:1;border:0;padding:8px 0;font-size:12px}nav .on{color:var(--g);font-weight:700}
+dialog{width:min(94vw,440px);background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:18px}dialog label{display:block;margin:8px 0;font-size:13px}dialog input,dialog select,dialog textarea{width:100%}
+svg{width:100%;height:auto}svg text{fill:var(--mu);font-size:10px}svg rect{fill:var(--g)}
+nav{overflow-x:auto}nav button{min-width:58px}.pie{width:96px;height:96px;border-radius:50%;flex:none}</style></head><body><main><div class="row" style="justify-content:space-between"><h1>Growth Tracker</h1><small id="sync">Saved on this device</small></div><div id="v"></div></main>
+<nav id="nav"></nav><dialog id="dlg"></dialog>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const day=(d=new Date)=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10),ago=n=>{const d=new Date;d.setDate(d.getDate()-n);return day(d)};
+let KEY="growth-v1",S={},col=null,tab="Home",view="Day",armed="";
+try{S=JSON.parse(localStorage[KEY]||"{}")}catch(e){}
+const persist=()=>{try{localStorage[KEY]=JSON.stringify(S)}catch(e){$("#sync").textContent="Storage blocked: data will be lost on close"}};
+const all=t=>Object.values(S).filter(x=>x.type===t&&!x.del);
+const cfg=()=>{const c={...(S.cfg||{id:"cfg",type:"cfg",hours:4,study:120,save:50,goal:78606})};if(c.goal===80601||c.goal===80200)c.goal=78606;if(c.start==="2026-12-27"||c.start==="2026-12-28")c.start="2027-01-01";return c};
+function put(o){o.at=Date.now();o.dirty=1;S[o.id]=o;persist();render();push()}
+let busy=false,online=false;
+async function push(){if(busy)return;busy=true;
+ try{const send=Object.values(S).filter(x=>x.dirty).map(({dirty,...d})=>d);
+  const r=await fetch("/api/sync",{method:"POST",headers:{"X-App":"growth"},body:JSON.stringify(send)});if(!r.ok)throw 0;
+  let changed=false;for(const d of await r.json()){const m=S[d.id];if(!m||d.at>m.at||d.at===m.at&&m.dirty){S[d.id]=d;changed=true}}
+  online=true;persist();if(changed&&!$("#dlg").open&&document.activeElement.tagName!=="INPUT")render()}
+ catch(e){online=false}busy=false;status()}
+function status(){$("#sync").textContent=online?(Object.values(S).some(x=>x.dirty)?"Waiting to save":"Saved"):"Server off: kept in this browser"}
+const logs=(d,k)=>all("log").filter(l=>l.date===d&&(!k||l.kind===k)).reduce((a,l)=>a+l.min,0);
+const pct=(a,b)=>b?Math.min(100,Math.round(a/b*100)):0,avg=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):0;
+const doneOn=d=>all("task").filter(t=>t.done===d).length;
+function score(d){const due=all("task").filter(t=>t.due===d||t.done===d),c=cfg(),p=[pct(logs(d),c.hours*60),pct(logs(d,"study"),c.study)];if(due.length)p.push(pct(due.filter(t=>t.done).length,due.length),pct(due.filter(t=>t.done).length,due.length));return avg(p)}
+const active=d=>doneOn(d)||logs(d)||all("save").some(s=>s.date===d&&s.amt>0);
+function streak(){let n=0,i=active(day())?0:1;while(active(ago(i))){n++;i++}return n}
+const target=(d=day())=>{const c=cfg(),m=c.model||"Day number (+₹1 daily)";if(m==="Fixed amount")return c.save;if(m==="Date amount")return +d.slice(8);return d>"2028-01-31"?0:Math.max(0,Math.round((new Date(d)-new Date(c.start||"2027-01-01"))/864e5)+1)};
+const saved=()=>all("save").reduce((a,s)=>a+s.amt,0);
+const chapters=()=>avg(all("subject").map(s=>pct(s.chdone,s.chapters)));
+const skillP=s=>{const l=(s.miles||"").split("\n").filter(x=>x.trim());return pct(l.filter(x=>x.startsWith("*")).length,l.length)};
+const bar=p=>`<div class="bar"><i style="width:${p}%"></i></div>`;
+const stat=(n,v)=>`<div class="c"><small>${n}</small><div class="big">${v}</div></div>`;
+const btn=(a,t,id="",cls="")=>`<button class="${cls}" data-a="${a}" data-id="${id}">${t}</button>`;
+function chart(title,data){const m=Math.max(1,...data.map(d=>d[1])),w=320/data.length;return `<div class="c"><b>${title}</b><svg viewBox="0 0 320 120">${data.map((d,i)=>{const h=d[1]/m*80;return `<rect x="${i*w+w*.2}" y="${100-h}" width="${w*.6}" height="${h}" rx="3"/><text x="${i*w+w/2}" y="114" text-anchor="middle">${esc(d[0])}</text><text x="${i*w+w/2}" y="${96-h}" text-anchor="middle">${Math.round(d[1]*10)/10}</text>`}).join("")}</svg></div>`}
+const last=(n,f)=>[...Array(n)].map((_,i)=>{const d=ago(n-1-i);return[d.slice(8),f(d),d]});
+const timer=o=>(o.run?btn("pause","Pause "+Math.round((Date.now()-o.run)/6e4)+"m",o.id,"p"):btn("start","Start",o.id))+` <small>${Math.round(o.spent||0)} min total</small>`;
+const views={
+Home(){const c=cfg(),d=day(),t=all("task"),s=score(d),growth=avg([avg(last(7,score).map(x=>x[1])),chapters(),avg(all("skill").map(skillP)),pct(saved(),c.goal)]);
+ return `<div class="c"><div class="ring" style="background:conic-gradient(var(--g) ${s}%,var(--line) 0)"><div><span class="big">${s}%</span><small>Today</small></div></div></div><div class="grid">`+
+ stat("Productive hours",(logs(d)/60).toFixed(1)+" / "+c.hours)+stat("Completed tasks",t.filter(x=>x.done).length)+stat("Pending",t.filter(x=>!x.done&&!(x.due<d)).length)+stat("Missed",t.filter(x=>!x.done&&x.due&&x.due<d).length)+stat("Study chapters",chapters()+"%")+stat("Skill progress",avg(all("skill").map(skillP))+"%")+stat("Total savings","₹"+saved())+stat("Streak",streak()+" days")+stat("Growth score",growth+"%")+`</div><h2>Reminder timings</h2><div class="c">🌅 Morning goals: <b>${ampm(times().tm)}</b><br>📚 Study: <b>${ampm(times().ts)}</b><br>💰 Savings: <b>${ampm(times().tv)}</b><br>🌙 Night review: <b>${ampm(times().tn)}</b><br>${btn("goals","Change timings")}</div><h2>Alert timings</h2><div class="c">${all("alert").sort((a,b)=>a.time.localeCompare(b.time)).map(a=>esc(a.time+" · "+a.title)).join("<br>")||"Add times in the Alerts tab."}</div><h2>Reminders</h2><div class="c">${reminders().map(r=>"• "+esc(r)).join("<br>")||"All clear."}</div><div class="row">${btn("goals","Set daily goals","","p")}${btn("notify","Enable notifications")}</div>`},
+Tasks(){const d=day(),end=ago(view==="Day"?0:view==="Week"?-6:-30),l=all("task").filter(t=>!F.from&&!F.to||inR(t.due||t.done||"")).filter(t=>view==="All"||!t.due||t.due<=end&&(!t.done||t.done>=ago(view==="Day"?0:view==="Week"?6:30))).sort((a,b)=>!!a.done-!!b.done||"HML".indexOf(a.pri[0])-"HML".indexOf(b.pri[0]));
+ return `<div class="row">${["Day","Week","Month","All"].map(v=>btn("view",v,v,v===view?"p":"")).join("")}${btn("new","+ Task","task","p")}</div><br>`+(l.map(t=>`<div class="c"><b>${t.done?"✓ ":""}${esc(t.title)}</b><br><small>${esc(t.pri)} · ${esc(t.cat||"General")} · ${esc(t.due||"No deadline")} ${!t.done&&t.due&&t.due<d?"· MISSED":""}</small><div class="row">${t.done?"":timer(t)}${btn("done",t.done?"Undo":"Complete",t.id)}${btn("edit","Edit",t.id)}</div></div>`).join("")||`<p class="mu">No tasks in this view. Add your first one.</p>`)},
+Study(){const c=cfg(),m=logs(day(),"study");return `<div class="c">Today ${Math.round(m)} / ${c.study} min${bar(pct(m,c.study))}</div>${btn("new","+ Subject","subject","p")}<br><br>`+all("subject").map(s=>`<div class="c"><b>${esc(s.title)}</b><br><small>Chapters ${+s.chdone||0}/${+s.chapters||0}${s.exam?" · Exam in "+Math.ceil((new Date(s.exam)-new Date(day()))/864e5)+" days":""}${s.revise?" · Revise "+esc(s.revise):""}</small>${bar(pct(s.chdone,s.chapters))}<div class="row">${timer(s)}${btn("chap","+1 chapter",s.id)}${btn("edit","Edit",s.id)}</div></div>`).join("")},
+Skills(){return btn("new","+ Skill","skill","p")+"<br><br>"+all("skill").map(s=>`<div class="c"><b>${esc(s.title)}</b> · ${skillP(s)}%${bar(skillP(s))}${(s.miles||"").split("\n").map((m,i)=>m.trim()?`<button data-a="mile" data-id="${s.id}" data-i="${i}">${m[0]==="*"?"✓":"○"} ${esc(m.replace(/^\*/,""))}</button> `:"").join("")}<div class="row">${timer(s)}${btn("edit","Edit",s.id)}</div></div>`).join("")},
+Savings(){const c=cfg(),t=saved(),today=S["s-"+day()],mon={};all("save").filter(s=>inR(s.date)).forEach(s=>mon[s.date.slice(0,7)]=(mon[s.date.slice(0,7)]||0)+s.amt);
+ return `<div class="c"><div class="big">₹${t} / ₹${c.goal}</div>${bar(pct(t,c.goal))}<small>Remaining ₹${Math.max(0,c.goal-t)} · ${c.model||"Day number (+₹1 daily)"}: today's target ₹${target()} · Saved today ₹${today&&!today.del?today.amt:0}</small></div><div class="row">${btn("new","Enter savings","save","p")}${btn("goals","Change targets")}</div>${sheet()}<h2>Monthly report</h2>`+Object.keys(mon).sort().reverse().map(k=>`<div class="c">${k}: <b>₹${mon[k]}</b></div>`).join("")+`<h2>Entries</h2>`+all("save").filter(s=>inR(s.date)).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,31).map(s=>`<div class="c row">${s.date}: ₹${s.amt} ${btn("edit","Edit",s.id)}</div>`).join("")},
+Stats(){let run=0;const weeks=[3,2,1,0].map(w=>["W"+(4-w),avg([...Array(7)].map((_,i)=>score(ago(w*7+i))))]);
+ const months=[5,4,3,2,1,0].map(n=>{const d=new Date;d.setDate(1);d.setMonth(d.getMonth()-n);const k=day(d).slice(0,7);return[k.slice(5),all("task").filter(t=>t.done&&t.done.startsWith(k)).length]});
+ return `<div class="c">Current streak: <b>${streak()} days</b><br>Skills completed: <b>${all("skill").filter(s=>skillP(s)===100).length} / ${all("skill").length}</b></div>`+chart("Daily productivity %",last(7,score))+chart("Weekly performance %",weeks)+chart("Tasks completed by month",months)+chart("Study hours",last(7,d=>logs(d,"study")/60))+chart("Savings growth ₹",last(7,d=>all("save").filter(s=>s.date<=d).reduce((a,s)=>a+s.amt,0)))+`<h2>Daily history</h2>`+last(14,score).reverse().map(x=>`<div class="c">${x[2]} · ${x[1]}% · ${doneOn(x[2])} tasks · ${(logs(x[2])/60).toFixed(1)} h</div>`).join("")}};
+function sheet(){let rows="";for(let t=Date.parse(cfg().start||"2026-12-28"),n=1;t<=Date.parse("2028-01-31");t+=864e5,n++){const d=new Date(t).toISOString().slice(0,10),e=S["s-"+d],a=e&&!e.del?e.amt:0,need=target(d),st=a>=need?"✓ Saved":a?"Part":d<day()?"Missed":d===day()?"Today":"Upcoming";rows+=`<tr${d===day()?' style="font-weight:700"':""}><td>${btn("day",n,d)}</td><td>${d}</td><td>₹${need}</td><td>₹${a}</td><td>${a<need&&d<=day()?btn("quick","Save ₹"+need,d,"p"):st}</td></tr>`}return `<h2>Daily sheet</h2><small>Tap a day number to enter or edit.</small><div class="c" style="max-height:360px;overflow:auto"><table style="width:100%;font-size:13px;text-align:left"><tr><th>Day</th><th>Date</th><th>Target</th><th>Saved</th><th>Status</th></tr>${rows}</table></div>`}
+function times(){const c=cfg();return{tm:c.tm||"08:00",ts:c.ts||"18:00",tv:c.tv||"19:00",tn:c.tn||"21:00"}}
+const ampm=t=>{const [h,m]=t.split(":");return (h%12||12)+":"+m+(h<12?" AM":" PM")};
+views.Alerts=()=>btn("new","+ Reminder","alert","p")+`<div class="c">My ringtone (audio file)<br><input type="file" id="tone" accept="audio/*"><br><small id="tmsg"></small></div><p class="mu">Keep this page open and tap once on it so the ringtone can play.</p>`+(all("alert").sort((a,b)=>a.time.localeCompare(b.time)).map(a=>`<div class="c"><div class="big">${esc(a.time)}</div>${esc(a.title)} · ${esc(a.tone)}<div class="row">${btn("test","Test ringtone",a.id)}${btn("edit","Edit",a.id)}</div></div>`).join("")||`<p class="mu">No reminders yet.</p>`);
+let ac,ringing;const fired=new Set;
+addEventListener("click",()=>{try{ac=ac||new AudioContext();ac.resume()}catch(e){}},true);
+function beep(tone){if(!ac)return;({Bell:[880,660,880],Beep:[1000,1000,1000],Chime:[523,659,784]}[tone]||[880]).forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*.25;o.frequency.value=f;g.gain.setValueAtTime(.4,t);g.gain.exponentialRampToValueAtTime(.01,t+.22);o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+.23)})}
+function ring(a){if(ringing)ringing();const d=document.createElement("dialog");d.innerHTML=`<div class="big">${esc(a.time)}</div><p>${esc(a.title)}</p><button class="p">Stop</button>`;document.body.append(d);d.showModal();let n=0,au,tone=a.tone;if(tone==="My ringtone"){au=new Audio("/ringtone");au.loop=true;au.play().catch(()=>{au=null;tone="Bell"})}const t=setInterval(()=>!au&&++n<40&&beep(tone),1500);if(!au)beep(tone);ringing=()=>{if(au)au.pause();clearInterval(t);d.remove();ringing=null};d.querySelector("button").onclick=ringing}
+setInterval(()=>{const now=new Date().toTimeString().slice(0,5);all("alert").forEach(a=>{const k=a.id+day()+now;if(a.time===now&&!fired.has(k)){fired.add(k);ring(a)}})},5000);
+function reminders(){const now=new Date().toTimeString().slice(0,5),T=times();const h=new Date().getHours(),d=day(),c=cfg(),r=[];if(now>=T.tm&&h<12)r.push("Morning: check today's goals");
+ all("task").filter(t=>!t.done&&(t.due===d||t.remind&&new Date(t.remind)<=new Date)).forEach(t=>r.push("Pending: "+t.title));
+ all("subject").filter(s=>s.revise&&s.revise<=d).forEach(s=>r.push("Revise: "+s.title));
+ if(now>=T.ts&&logs(d,"study")<c.study)r.push("Study target not reached yet");if(now>=T.tv&&!(S["s-"+d]&&!S["s-"+d].del))r.push("Add today's savings");
+ if(now>=T.tn)r.push(`Night review: score ${score(d)}%`);if(!new Date().getDay())r.push(`Weekly summary: average ${avg(last(7,score).map(x=>x[1]))}%`);return r}
+let F={from:"",to:""};
+const inR=d=>(!F.from||d>=F.from)&&(!F.to||d&&d<=F.to);
+function panel(){if(tab==="Alerts")return "";let done=0,total=0,name="Tasks and content completed",note="";
+ const tasks=all("task").filter(t=>inR(t.due||t.done||"")),cont=all("content").filter(c=>inR(c.date)),mins=k=>Math.round(all("log").filter(l=>l.kind===k&&inR(l.date)).reduce((a,l)=>a+l.min,0));
+ if(tab==="Tasks"){name="Tasks completed";total=tasks.length;done=tasks.filter(t=>t.done).length}
+ else if(tab==="Content"){name="Content completed";total=cont.length;done=cont.filter(c=>c.status==="Completed").length}
+ else if(tab==="Study"){name="Chapters completed";all("subject").forEach(x=>{total+=+x.chapters||0;done+=Math.min(+x.chdone||0,+x.chapters||0)});note=mins("study")+" study minutes in these dates"}
+ else if(tab==="Skills"){name="Milestones completed";all("skill").forEach(x=>{const l=(x.miles||"").split("\n").filter(y=>y.trim());total+=l.length;done+=l.filter(y=>y[0]==="*").length});note=mins("skill")+" practice minutes in these dates"}
+ else if(tab==="Savings"){name="₹ saved of target";for(let t=Date.parse(F.from||cfg().start||"2027-01-01");t<=Date.parse(F.to||"2028-01-31");t+=864e5)total+=target(new Date(t).toISOString().slice(0,10));done=all("save").filter(x=>inR(x.date)).reduce((a,x)=>a+x.amt,0)}
+ else{total=tasks.length+cont.length;done=tasks.filter(t=>t.done).length+cont.filter(c=>c.status==="Completed").length}
+ const p=pct(done,total);
+ return `<div class="row">From <input type="date" data-f="from" value="${F.from}"> To <input type="date" data-f="to" value="${F.to}">${btn("clear","All dates")}</div><br><div class="c row"><div class="pie" style="background:conic-gradient(var(--g) ${p}%,var(--line) 0)"></div><div><b>${name}</b><div class="big">${p}%</div><small>${total?`Done ${done}, left ${Math.max(0,total-done)}`:"Nothing in these dates yet"}<br>${note}</small></div></div>`}
+views.Content=()=>btn("new","+ Content","content","p")+"<br><br>"+all("content").filter(c=>inR(c.date)).sort((a,b)=>b.date.localeCompare(a.date)).map(c=>`<div class="c"><b>${esc(c.title)}</b><br><small>${esc(c.date)}, ${esc(c.status)}</small><p>${esc(c.description)}</p><details><summary>Script</summary><p style="white-space:pre-wrap">${esc(c.script)}</p></details>${btn("edit","Edit",c.id)}</div>`).join("");
+document.addEventListener("change",async e=>{const t=e.target;if(t.dataset.f){F[t.dataset.f]=t.value;render()}
+ if(t.id==="tone"&&t.files[0]){const r=await fetch("/api/ringtone",{method:"POST",headers:{"X-App":"growth"},body:t.files[0]}).catch(()=>0);$("#tmsg").textContent=r&&r.ok?"Ringtone saved":"Could not save. Is the server running, and the file under 15 MB?"}});
+const fields={content:[["date","Date","date"],["title","Content title"],["description","Description","area"],["script","Script","area"],["status","Status",["Not completed","Completed"]]],alert:[["title","Reminder name"],["time","Time","time"],["tone","Ringtone",["My ringtone","Bell","Beep","Chime"]]],task:[["title","Task"],["pri","Priority",["High","Medium","Low"]],["cat","Category"],["due","Deadline","date"],["remind","Reminder","datetime-local"]],
+subject:[["title","Subject"],["chapters","Total chapters","number"],["chdone","Chapters done","number"],["exam","Exam date","date"],["revise","Revision date","date"]],
+skill:[["title","Skill"],["miles","Milestones, courses, projects, achievements (one per line)","area"]],
+save:[["date","Date","date"],["amt","Amount ₹","number"]],
+cfg:[["tm","Morning reminder","time"],["ts","Study reminder","time"],["tv","Savings reminder","time"],["tn","Night review","time"],["model","Savings model",["Day number (+₹1 daily)","Date amount","Fixed amount"]],["start","Start date (day number model)","date"],["hours","Productive hours per day","number"],["study","Study minutes per day","number"],["save","Fixed daily amount ₹","number"],["goal","Savings goal ₹","number"]]};
+function form(type,o){const d=$("#dlg");d.innerHTML=`<form>${fields[type].map(([k,n,t])=>{const v=esc(o[k]??(k==="date"||k==="due"?day():""));return `<label>${n}${Array.isArray(t)?`<select name="${k}">${t.map(x=>`<option ${x===o[k]?"selected":""}>${x}</option>`).join("")}</select>`:t==="area"?`<textarea name="${k}" rows="5">${v}</textarea>`:`<input name="${k}" type="${t||"text"}" min="0" value="${v}" ${k==="title"||k==="amt"?"required":""}>`}</label>`}).join("")}<div class="row"><button class="p">Save</button><button type="button" id="x">Cancel</button>${o.id&&type!=="cfg"?'<button type="button" id="del">Delete</button>':""}</div></form>`;
+ d.showModal();if(type==="save"){const f=d.querySelector("[name=date]");f.onchange=()=>{const s=S["s-"+f.value];d.querySelector("[name=amt]").value=s&&!s.del?s.amt:target(f.value)}}$("#x").onclick=()=>d.close();const del=$("#del");if(del)del.onclick=()=>{if(del.textContent==="Delete"){del.textContent="Tap again to delete";setTimeout(()=>del.textContent="Delete",3000)}else{d.close();put({...o,del:1})}};
+ d.firstChild.onsubmit=e=>{e.preventDefault();const n={...o,type};for(const [k,v] of new FormData(e.target))n[k]=["amt","chapters","chdone","hours","study","save","goal"].includes(k)?+v:v;
+  if(type==="save"){const id="s-"+(n.date||day());n.date=id.slice(2);if(n.id&&n.id!==id)put({...S[n.id],del:1});n.id=id;delete n.del}
+  n.id=n.id||(type==="cfg"?"cfg":type+"-"+Date.now().toString(36)+Math.random().toString(36).slice(2,6));d.close();put(n)}}
+function stop(o){if(!o.run)return;const min=(Date.now()-o.run)/6e4;o.spent=(o.spent||0)+min;put({id:"log-"+o.id+"-"+o.run,type:"log",date:day(),min,kind:o.type==="subject"?"study":o.type});delete o.run}
+document.onclick=e=>{const b=e.target.closest("[data-a]");if(!b)return;const {a,id,i}=b.dataset,o=S[id]&&{...S[id]};
+ if(a==="clear"){F={from:"",to:""};render()}else if(a==="tab"){tab=id;render()}else if(a==="view"){view=id;render()}else if(a==="new")form(id,id==="save"?{amt:target(),...(S["s-"+day()]&&!S["s-"+day()].del?S["s-"+day()]:{}),date:day()}:{});
+ else if(a==="day"){const s=S["s-"+id];form("save",s&&!s.del?{...s}:{date:id,amt:target(id)})}
+ else if(a==="quick"){const n={id:"s-"+id,type:"save",date:id,amt:target(id)};put(n)}
+ else if(a==="test")ring(o);
+ else if(a==="edit")form(o.type,o);else if(a==="goals")form("cfg",{...cfg(),...times()});else if(a==="notify"){try{Notification.requestPermission().then(p=>b.textContent=p==="granted"?"Notifications on":"Notifications blocked")}catch(e){b.textContent="Not supported here"}}
+ else if(a==="start"){Object.values(S).filter(x=>x.run&&!x.del).forEach(x=>{const y={...x};stop(y);put(y)});put({...S[id],run:Date.now()})}
+ else if(a==="pause"){stop(o);put(o)}else if(a==="done"){if(o.done)delete o.done;else{stop(o);o.done=day()}put(o)}
+ else if(a==="chap"){o.chdone=Math.min(o.chapters||0,(o.chdone||0)+1);put(o)}
+ else if(a==="mile"){const l=o.miles.split("\n");l[i]=l[i][0]==="*"?l[i].slice(1):"*"+l[i];o.miles=l.join("\n");put(o)}};
+function render(){$("#v").innerHTML=panel()+views[tab]();$("#nav").innerHTML=Object.keys(views).map(k=>btn("tab",k,k,k===tab?"on":"")).join("");status()}
+const sent=new Set;setInterval(()=>{if(!$("#dlg").open&&tab!=="Alerts"&&document.activeElement.tagName!=="INPUT")render();try{if(Notification.permission==="granted")reminders().forEach(r=>{const k=day()+r.replace(/\d+%/,"");if(!sent.has(k)){sent.add(k);new Notification("Growth Tracker",{body:r})}})}catch(e){}push()},60000);
+addEventListener("online",push);addEventListener("offline",status);render();
+push();if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js");
+</script></body></html>

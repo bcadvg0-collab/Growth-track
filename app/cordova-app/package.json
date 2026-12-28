@@ -1,0 +1,24 @@
+{
+  "name": "app.growthtracker",
+  "displayName": "Growth Tracker",
+  "version": "1.0.0",
+  "description": "Growth Tracker Android application.",
+  "main": "index.js",
+  "scripts": {
+    "build:android": "cordova prepare android && gradle --no-daemon -p platforms/android assembleDebug"
+  },
+  "keywords": [
+    "ecosystem:cordova"
+  ],
+  "author": "Apache Cordova Team",
+  "license": "Apache-2.0",
+  "cordova": {
+    "platforms": [
+      "android"
+    ]
+  },
+  "devDependencies": {
+    "cordova": "^13.0.0",
+    "cordova-android": "15.1.0"
+  }
+}

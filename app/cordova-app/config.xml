@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='utf-8'?>
+<widget id="app.growthtracker" version="1.0.0" xmlns="http://www.w3.org/ns/widgets">
+  <name>Growth Tracker</name>
+  <description>Offline personal growth tracker</description>
+  <author>Growth Track</author>
+  <content src="index.html" />
+  <access origin="*" />
+  <allow-navigation href="*" />
+  <preference name="AndroidPersistentFileLocation" value="Compatibility" />
+  <platform name="android">
+    <icon src="res/icon.png" density="xxxhdpi" />
+  </platform>
+</widget>
